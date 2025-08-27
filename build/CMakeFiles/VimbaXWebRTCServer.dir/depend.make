@@ -1,2 +1,2 @@
-# Empty dependencies file for VimbaXCapture.
+# Empty dependencies file for VimbaXWebRTCServer.
 # This may be replaced when dependencies are built.

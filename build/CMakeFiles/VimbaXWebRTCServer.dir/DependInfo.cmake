@@ -8,8 +8,8 @@ set(CMAKE_DEPENDS_LANGUAGES
 
 # The set of dependency files which are needed:
 set(CMAKE_DEPENDS_DEPENDENCY_FILES
-  "/opt/VimbaX_2025-2/api/examples/VmbNET/AsynchronousGrabOpenCVCPP/main.cpp" "CMakeFiles/VimbaXCapture.dir/main.cpp.o" "gcc" "CMakeFiles/VimbaXCapture.dir/main.cpp.o.d"
-  "" "VimbaXCapture" "gcc" "CMakeFiles/VimbaXCapture.dir/link.d"
+  "/opt/VimbaX_2025-2/api/examples/VmbNET/AsynchronousGrabOpenCVCPP/main.cpp" "CMakeFiles/VimbaXWebRTCServer.dir/main.cpp.o" "gcc" "CMakeFiles/VimbaXWebRTCServer.dir/main.cpp.o.d"
+  "" "VimbaXWebRTCServer" "gcc" "CMakeFiles/VimbaXWebRTCServer.dir/link.d"
   )
 
 # Targets to which this target links which contain Fortran sources.

@@ -117,24 +117,24 @@ depend:
 .PHONY : depend
 
 #=============================================================================
-# Target rules for targets named VimbaXCapture
+# Target rules for targets named VimbaXWebRTCServer
 
 # Build rule for target.
-VimbaXCapture: cmake_check_build_system
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 VimbaXCapture
-.PHONY : VimbaXCapture
+VimbaXWebRTCServer: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 VimbaXWebRTCServer
+.PHONY : VimbaXWebRTCServer
 
 # fast build rule for target.
-VimbaXCapture/fast:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/VimbaXCapture.dir/build.make CMakeFiles/VimbaXCapture.dir/build
-.PHONY : VimbaXCapture/fast
+VimbaXWebRTCServer/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/VimbaXWebRTCServer.dir/build.make CMakeFiles/VimbaXWebRTCServer.dir/build
+.PHONY : VimbaXWebRTCServer/fast
 
 main.o: main.cpp.o
 .PHONY : main.o
 
 # target to build an object file
 main.cpp.o:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/VimbaXCapture.dir/build.make CMakeFiles/VimbaXCapture.dir/main.cpp.o
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/VimbaXWebRTCServer.dir/build.make CMakeFiles/VimbaXWebRTCServer.dir/main.cpp.o
 .PHONY : main.cpp.o
 
 main.i: main.cpp.i
@@ -142,7 +142,7 @@ main.i: main.cpp.i
 
 # target to preprocess a source file
 main.cpp.i:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/VimbaXCapture.dir/build.make CMakeFiles/VimbaXCapture.dir/main.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/VimbaXWebRTCServer.dir/build.make CMakeFiles/VimbaXWebRTCServer.dir/main.cpp.i
 .PHONY : main.cpp.i
 
 main.s: main.cpp.s
@@ -150,7 +150,7 @@ main.s: main.cpp.s
 
 # target to generate assembly for a file
 main.cpp.s:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/VimbaXCapture.dir/build.make CMakeFiles/VimbaXCapture.dir/main.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/VimbaXWebRTCServer.dir/build.make CMakeFiles/VimbaXWebRTCServer.dir/main.cpp.s
 .PHONY : main.cpp.s
 
 # Help Target
@@ -161,7 +161,7 @@ help:
 	@echo "... depend"
 	@echo "... edit_cache"
 	@echo "... rebuild_cache"
-	@echo "... VimbaXCapture"
+	@echo "... VimbaXWebRTCServer"
 	@echo "... main.o"
 	@echo "... main.i"
 	@echo "... main.s"

@@ -7,8 +7,14 @@
 #include <queue>
 #include <mutex>
 #include <condition_variable>
+#include <websocketpp/config/asio_no_tls.hpp>
+#include <websocketpp/server.hpp>
+#include <json/json.h>
 
 using namespace VmbCPP;
+
+typedef websocketpp::server<websocketpp::config::asio> server;
+typedef server::message_ptr message_ptr;
 
 /**
  * \brief Frame observer that converts frames to OpenCV and queues them
@@ -36,7 +42,6 @@ public:
             {
                 std::lock_guard<std::mutex> lock(queueMutex);
                 
-                // Remove old frames if queue is full
                 while (frameQueue.size() >= MAX_QUEUE_SIZE)
                 {
                     frameQueue.pop();
@@ -46,12 +51,7 @@ public:
                 frameReady.notify_one();
             }
         }
-        else
-        {
-            std::cout << "Incomplete frame, status: " << status << std::endl;
-        }
         
-        // Re-queue the frame for continuous acquisition
         m_pCamera->QueueFrame(frame);
     }
     
@@ -66,7 +66,7 @@ public:
             return true;
         }
         
-        return false; // timeout
+        return false;
     }
     
 private:
@@ -74,11 +74,7 @@ private:
     {
         VmbUchar_t* buffer;
         VmbErrorType err = frame->GetBuffer(buffer);
-        if (err != VmbErrorSuccess)
-        {
-            std::cerr << "Failed to get frame buffer" << std::endl;
-            return false;
-        }
+        if (err != VmbErrorSuccess) return false;
         
         VmbUint32_t width, height;
         err = frame->GetWidth(width);
@@ -91,30 +87,190 @@ private:
         err = frame->GetPixelFormat(pixelFormat);
         if (err != VmbErrorSuccess) return false;
         
-        // Convert based on pixel format
         switch (pixelFormat)
         {
             case VmbPixelFormatMono8:
                 cvFrame = cv::Mat(height, width, CV_8UC1, buffer);
                 break;
-                
             case VmbPixelFormatRgb8:
                 cvFrame = cv::Mat(height, width, CV_8UC3, buffer);
                 cv::cvtColor(cvFrame, cvFrame, cv::COLOR_RGB2BGR);
                 break;
-                
             case VmbPixelFormatBgr8:
                 cvFrame = cv::Mat(height, width, CV_8UC3, buffer);
                 break;
-                
             default:
-                std::cout << "Unsupported pixel format: " << std::hex << pixelFormat << std::dec << std::endl;
-                // Try to handle as Mono8
                 cvFrame = cv::Mat(height, width, CV_8UC1, buffer);
                 break;
         }
         
         return !cvFrame.empty();
+    }
+};
+
+class WebRTCSignalingServer
+{
+private:
+    server m_server;
+    std::thread m_serverThread;
+    std::set<websocketpp::connection_hdl, std::owner_less<websocketpp::connection_hdl>> m_connections;
+    std::mutex m_connectionMutex;
+    
+public:
+    WebRTCSignalingServer()
+    {
+        m_server.set_access_channels(websocketpp::log::alevel::all ^ websocketpp::log::alevel::frame_payload);
+        m_server.init_asio();
+        
+        m_server.set_message_handler([this](websocketpp::connection_hdl hdl, message_ptr msg) {
+            handleMessage(hdl, msg);
+        });
+        
+        m_server.set_open_handler([this](websocketpp::connection_hdl hdl) {
+            std::lock_guard<std::mutex> lock(m_connectionMutex);
+            m_connections.insert(hdl);
+            std::cout << "WebRTC client connected" << std::endl;
+        });
+        
+        m_server.set_close_handler([this](websocketpp::connection_hdl hdl) {
+            std::lock_guard<std::mutex> lock(m_connectionMutex);
+            m_connections.erase(hdl);
+            std::cout << "WebRTC client disconnected" << std::endl;
+        });
+    }
+    
+    void start(int port = 8080)
+    {
+        m_server.listen(port);
+        m_server.start_accept();
+        
+        m_serverThread = std::thread([this]() {
+            std::cout << "WebRTC signaling server started on port 8080" << std::endl;
+            m_server.run();
+        });
+    }
+    
+    void stop()
+    {
+        m_server.stop();
+        if (m_serverThread.joinable())
+        {
+            m_serverThread.join();
+        }
+    }
+    
+    void broadcastFrame(const cv::Mat& frame)
+    {
+        if (frame.empty()) return;
+        
+        // Encode frame as JPEG
+        std::vector<uchar> buffer;
+        std::vector<int> params = {cv::IMWRITE_JPEG_QUALITY, 80};
+        cv::imencode(".jpg", frame, buffer, params);
+        
+        // Convert to base64
+        std::string encoded = base64_encode(buffer.data(), buffer.size());
+        std::string dataUrl = "data:image/jpeg;base64," + encoded;
+        
+        // Create JSON message
+        Json::Value message;
+        message["type"] = "frame";
+        message["data"] = dataUrl;
+        
+        Json::StreamWriterBuilder builder;
+        std::string jsonString = Json::writeString(builder, message);
+        
+        // Broadcast to all connected clients
+        std::lock_guard<std::mutex> lock(m_connectionMutex);
+        for (auto& connection : m_connections)
+        {
+            try
+            {
+                m_server.send(connection, jsonString, websocketpp::frame::opcode::text);
+            }
+            catch (const std::exception& e)
+            {
+                std::cout << "Failed to send frame to client: " << e.what() << std::endl;
+            }
+        }
+    }
+    
+private:
+    void handleMessage(websocketpp::connection_hdl hdl, message_ptr msg)
+    {
+        try
+        {
+            Json::Value root;
+            Json::Reader reader;
+            
+            if (reader.parse(msg->get_payload(), root))
+            {
+                std::string type = root["type"].asString();
+                
+                if (type == "offer" || type == "answer" || type == "ice-candidate")
+                {
+                    // Forward WebRTC signaling messages to other clients
+                    std::lock_guard<std::mutex> lock(m_connectionMutex);
+                    for (auto& connection : m_connections)
+                    {
+                        if (connection.lock() != hdl.lock())
+                        {
+                            m_server.send(connection, msg->get_payload(), websocketpp::frame::opcode::text);
+                        }
+                    }
+                }
+            }
+        }
+        catch (const std::exception& e)
+        {
+            std::cout << "Error handling message: " << e.what() << std::endl;
+        }
+    }
+    
+    std::string base64_encode(unsigned char const* bytes_to_encode, unsigned int in_len)
+    {
+        std::string ret;
+        int i = 0;
+        int j = 0;
+        unsigned char char_array_3[3];
+        unsigned char char_array_4[4];
+        
+        const std::string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        
+        while (in_len--)
+        {
+            char_array_3[i++] = *(bytes_to_encode++);
+            if (i == 3)
+            {
+                char_array_4[0] = (char_array_3[0] & 0xfc) >> 2;
+                char_array_4[1] = ((char_array_3[0] & 0x03) << 4) + ((char_array_3[1] & 0xf0) >> 4);
+                char_array_4[2] = ((char_array_3[1] & 0x0f) << 2) + ((char_array_3[2] & 0xc0) >> 6);
+                char_array_4[3] = char_array_3[2] & 0x3f;
+                
+                for(i = 0; (i <4) ; i++)
+                    ret += chars[char_array_4[i]];
+                i = 0;
+            }
+        }
+        
+        if (i)
+        {
+            for(j = i; j < 3; j++)
+                char_array_3[j] = '\0';
+                
+            char_array_4[0] = (char_array_3[0] & 0xfc) >> 2;
+            char_array_4[1] = ((char_array_3[0] & 0x03) << 4) + ((char_array_3[1] & 0xf0) >> 4);
+            char_array_4[2] = ((char_array_3[1] & 0x0f) << 2) + ((char_array_3[2] & 0xc0) >> 6);
+            char_array_4[3] = char_array_3[2] & 0x3f;
+            
+            for (j = 0; (j < i + 1); j++)
+                ret += chars[char_array_4[j]];
+                
+            while((i++ < 3))
+                ret += '=';
+        }
+        
+        return ret;
     }
 };
 
@@ -124,42 +280,6 @@ private:
     VmbSystem& m_vmbSystem;
     CameraPtr m_camera;
     std::shared_ptr<OpenCVFrameObserver> m_frameObserver;
-    
-    void adjustPacketSize()
-    {
-        StreamPtrVector streams;
-        VmbErrorType err = m_camera->GetStreams(streams);
-        if (err != VmbErrorSuccess || streams.empty())
-        {
-            std::cout << "Could not get stream modules for packet size adjustment" << std::endl;
-            return;
-        }
-        
-        FeaturePtr feature;
-        err = streams[0]->GetFeatureByName("GVSPAdjustPacketSize", feature);
-        if (err == VmbErrorSuccess)
-        {
-            std::cout << "Adjusting packet size..." << std::endl;
-            err = feature->RunCommand();
-            if (err == VmbErrorSuccess)
-            {
-                bool commandDone = false;
-                do
-                {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                    if (feature->IsCommandDone(commandDone) != VmbErrorSuccess)
-                    {
-                        break;
-                    }
-                } while (!commandDone);
-                std::cout << "Packet size adjustment completed" << std::endl;
-            }
-            else
-            {
-                std::cout << "Error while executing GVSPAdjustPacketSize: " << err << std::endl;
-            }
-        }
-    }
     
 public:
     VimbaOpenCVCamera(const char* cameraId = nullptr) : m_vmbSystem(VmbSystem::GetInstance())
@@ -184,19 +304,7 @@ public:
             throw std::runtime_error("No cameras found");
         }
         
-        if (cameraId != nullptr)
-        {
-            err = m_vmbSystem.GetCameraByID(cameraId, m_camera);
-            if (err != VmbErrorSuccess)
-            {
-                m_vmbSystem.Shutdown();
-                throw std::runtime_error("Camera with ID '" + std::string(cameraId) + "' not found, err=" + std::to_string(err));
-            }
-        }
-        else
-        {
-            m_camera = cameras[0];
-        }
+        m_camera = cameraId ? getCameraById(cameras, cameraId) : cameras[0];
         
         err = m_camera->Open(VmbAccessModeFull);
         if (err != VmbErrorSuccess)
@@ -205,37 +313,14 @@ public:
             throw std::runtime_error("Could not open camera, err=" + std::to_string(err));
         }
         
-        std::string cameraName;
-        if (m_camera->GetName(cameraName) == VmbErrorSuccess)
-        {
-            std::cout << "Opened camera: " << cameraName << std::endl;
-        }
-        
-        // Try to adjust packet size for GigE cameras
-        adjustPacketSize();
-        
-        // Configure pixel format
         configureCamera();
-        
-        // Create frame observer
         m_frameObserver = std::make_shared<OpenCVFrameObserver>(m_camera);
     }
     
     ~VimbaOpenCVCamera()
     {
-        try
-        {
-            stop();
-        }
-        catch (const std::exception& e)
-        {
-            std::cout << "Error during cleanup: " << e.what() << std::endl;
-        }
-        
-        if (m_camera)
-        {
-            m_camera->Close();
-        }
+        stop();
+        if (m_camera) m_camera->Close();
         m_vmbSystem.Shutdown();
     }
     
@@ -243,28 +328,18 @@ public:
     {
         FeaturePtr feature;
         
-        // Try to set pixel format to RGB8, fallback to others
         if (m_camera->GetFeatureByName("PixelFormat", feature) == VmbErrorSuccess)
         {
             if (feature->SetValue("RGB8") == VmbErrorSuccess)
             {
                 std::cout << "Set pixel format to RGB8" << std::endl;
             }
-            else if (feature->SetValue("BGR8") == VmbErrorSuccess)
-            {
-                std::cout << "Set pixel format to BGR8" << std::endl;
-            }
             else if (feature->SetValue("Mono8") == VmbErrorSuccess)
             {
                 std::cout << "Set pixel format to Mono8" << std::endl;
             }
-            else
-            {
-                std::cout << "Using default pixel format" << std::endl;
-            }
         }
         
-        // Get image dimensions
         VmbInt64_t width, height;
         if (m_camera->GetFeatureByName("Width", feature) == VmbErrorSuccess &&
             feature->GetValue(width) == VmbErrorSuccess)
@@ -284,22 +359,14 @@ public:
         {
             throw std::runtime_error("Could not start acquisition, err=" + std::to_string(err));
         }
-        std::cout << "Started continuous image acquisition" << std::endl;
+        std::cout << "Started camera acquisition" << std::endl;
     }
     
     void stop()
     {
         if (m_camera)
         {
-            VmbErrorType err = m_camera->StopContinuousImageAcquisition();
-            if (err != VmbErrorSuccess)
-            {
-                std::cout << "Warning: Could not stop acquisition cleanly, err=" << err << std::endl;
-            }
-            else
-            {
-                std::cout << "Stopped image acquisition" << std::endl;
-            }
+            m_camera->StopContinuousImageAcquisition();
         }
     }
     
@@ -307,90 +374,78 @@ public:
     {
         return m_frameObserver->getLatestFrame(frame, timeoutMs);
     }
+    
+private:
+    CameraPtr getCameraById(const CameraPtrVector& cameras, const char* cameraId)
+    {
+        for (auto& camera : cameras)
+        {
+            std::string id;
+            if (camera->GetID(id) == VmbErrorSuccess && id == cameraId)
+            {
+                return camera;
+            }
+        }
+        throw std::runtime_error("Camera with ID '" + std::string(cameraId) + "' not found");
+    }
 };
 
 int main(int argc, char* argv[])
 {
     std::cout << "////////////////////////////////////////////////////\n";
-    std::cout << "/// VimbaX Async Grab with OpenCV Example ///\n";
+    std::cout << "/// VimbaX WebRTC Streaming Server ///\n";
     std::cout << "////////////////////////////////////////////////////\n\n";
     
     try
     {
-        // Initialize camera (use first available or specify ID)
         const char* cameraId = (argc > 1) ? argv[1] : nullptr;
         VimbaOpenCVCamera camera(cameraId);
+        WebRTCSignalingServer server;
         
-        // Start acquisition
         camera.start();
-        
-        // Create OpenCV window
-        const std::string windowName = "VimbaX Camera Stream - Press ESC to exit, S to save";
-        cv::namedWindow(windowName, cv::WINDOW_AUTOSIZE);
+        server.start();
         
         cv::Mat frame;
-        bool running = true;
         int frameCount = 0;
         auto startTime = std::chrono::steady_clock::now();
         
-        std::cout << "Starting video display. Press ESC to exit, S to save frame." << std::endl;
+        std::cout << "Streaming started. Connect your React app to ws://localhost:8080" << std::endl;
+        std::cout << "Press Ctrl+C to stop..." << std::endl;
         
-        while (running)
+        while (true)
         {
             if (camera.getFrame(frame, 1000))
             {
-                // Resize for display if image is too large
-                cv::Mat displayFrame;
+                // Resize if too large for streaming
+                cv::Mat streamFrame;
                 if (frame.cols > 1280)
                 {
                     double scale = 1280.0 / frame.cols;
-                    cv::resize(frame, displayFrame, cv::Size(), scale, scale);
+                    cv::resize(frame, streamFrame, cv::Size(), scale, scale);
                 }
                 else
                 {
-                    displayFrame = frame;
+                    streamFrame = frame;
                 }
                 
-                cv::imshow(windowName, displayFrame);
+                server.broadcastFrame(streamFrame);
                 frameCount++;
                 
-                // Show FPS every 30 frames
-                if (frameCount % 30 == 0)
+                if (frameCount % 60 == 0)
                 {
                     auto currentTime = std::chrono::steady_clock::now();
                     auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(currentTime - startTime);
                     if (elapsed.count() > 0)
                     {
-                        double fps = 30000.0 / elapsed.count();
-                        std::cout << "Frame " << frameCount << ", FPS: " << std::fixed << std::setprecision(1) << fps << std::endl;
+                        double fps = 60000.0 / elapsed.count();
+                        std::cout << "Streaming FPS: " << std::fixed << std::setprecision(1) << fps << std::endl;
                     }
                     startTime = currentTime;
                 }
             }
-            else
-            {
-                std::cout << "Frame timeout" << std::endl;
-            }
             
-            // Handle key presses
-            int key = cv::waitKey(1);
-            if (key == 27) // ESC
-            {
-                running = false;
-            }
-            else if (key == 's' || key == 'S')
-            {
-                if (!frame.empty())
-                {
-                    std::string filename = "vimba_frame_" + std::to_string(frameCount) + ".jpg";
-                    cv::imwrite(filename, frame);
-                    std::cout << "Saved frame as: " << filename << std::endl;
-                }
-            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(33)); // ~30 FPS
         }
-        
-        cv::destroyAllWindows();
-        std::cout << "Application finished successfully." << std::endl;
     }
     catch (const std::exception& e)
     {

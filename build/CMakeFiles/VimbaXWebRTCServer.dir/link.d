@@ -1,8 +1,8 @@
-VimbaXCapture: \
+VimbaXWebRTCServer: \
   /usr/lib/gcc/x86_64-redhat-linux/15/../../../../lib64/crt1.o \
   /usr/lib/gcc/x86_64-redhat-linux/15/../../../../lib64/crti.o \
   /usr/lib/gcc/x86_64-redhat-linux/15/crtbegin.o \
-  CMakeFiles/VimbaXCapture.dir/main.cpp.o \
+  CMakeFiles/VimbaXWebRTCServer.dir/main.cpp.o \
   /usr/lib64/libopencv_gapi.so.4.11.0 \
   /usr/lib64/libopencv_stitching.so.4.11.0 \
   /usr/lib64/libopencv_alphamat.so.4.11.0 \
@@ -42,6 +42,8 @@ VimbaXCapture: \
   /usr/lib64/libopencv_xphoto.so.4.11.0 \
   /opt/VimbaX_2025-2/api/lib/libVmbC.so \
   /opt/VimbaX_2025-2/api/lib/libVmbCPP.so \
+  /usr/lib/gcc/x86_64-redhat-linux/15/../../../../lib64/libjsoncpp.so \
+  /usr/lib/gcc/x86_64-redhat-linux/15/../../../../lib64/libpthread.a \
   /usr/lib64/libopencv_highgui.so.4.11.0 \
   /usr/lib64/libopencv_datasets.so.4.11.0 \
   /usr/lib64/libopencv_plot.so.4.11.0 \
@@ -194,7 +196,6 @@ VimbaXCapture: \
   /usr/lib64/libvtkRenderingVtkJS.so.1 \
   /usr/lib64/libvtkDomainsChemistry.so.1 \
   /usr/lib64/libvtkRenderingSceneGraph.so.1 \
-  /usr/lib64/libjsoncpp.so.26 \
   /usr/lib64/libvtkFiltersGeometry.so.1 \
   /usr/lib64/libvtkFiltersHybrid.so.1 \
   /usr/lib64/libvtkCommonSystem.so.1 \
@@ -561,7 +562,7 @@ VimbaXCapture: \
 
 /usr/lib/gcc/x86_64-redhat-linux/15/crtbegin.o:
 
-CMakeFiles/VimbaXCapture.dir/main.cpp.o:
+CMakeFiles/VimbaXWebRTCServer.dir/main.cpp.o:
 
 /usr/lib64/libopencv_gapi.so.4.11.0:
 
@@ -640,6 +641,10 @@ CMakeFiles/VimbaXCapture.dir/main.cpp.o:
 /opt/VimbaX_2025-2/api/lib/libVmbC.so:
 
 /opt/VimbaX_2025-2/api/lib/libVmbCPP.so:
+
+/usr/lib/gcc/x86_64-redhat-linux/15/../../../../lib64/libjsoncpp.so:
+
+/usr/lib/gcc/x86_64-redhat-linux/15/../../../../lib64/libpthread.a:
 
 /usr/lib64/libopencv_highgui.so.4.11.0:
 
@@ -944,8 +949,6 @@ CMakeFiles/VimbaXCapture.dir/main.cpp.o:
 /usr/lib64/libvtkDomainsChemistry.so.1:
 
 /usr/lib64/libvtkRenderingSceneGraph.so.1:
-
-/usr/lib64/libjsoncpp.so.26:
 
 /usr/lib64/libvtkFiltersGeometry.so.1:
 
