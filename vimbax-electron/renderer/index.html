@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VimbaX Camera Stream</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .header {
+            background: rgba(0, 0, 0, 0.2);
+            padding: 15px 20px;
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h1 {
+            font-size: 20px;
+            font-weight: 600;
+        }
+
+        .status-bar {
+            display: flex;
+            gap: 30px;
+            align-items: center;
+        }
+
+        .status-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #ef4444;
+            animation: pulse 2s infinite;
+        }
+
+        .status-dot.connected {
+            background: #10b981;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.6;
+            }
+        }
+
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            position: relative;
+        }
+
+        .camera-container {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            backdrop-filter: blur(10px);
+            max-width: 95%;
+            max-height: calc(100vh - 200px);
+        }
+
+        .camera-stream {
+            width: 100%;
+            height: auto;
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+            max-height: calc(100vh - 300px);
+            object-fit: contain;
+        }
+
+        .controls {
+            margin-top: 15px;
+            display: flex;
+            gap: 12px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            border: none;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+        }
+
+        .btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .server-controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            display: flex;
+            gap: 10px;
+        }
+
+        .server-controls .btn {
+            font-size: 12px;
+            padding: 8px 16px;
+        }
+
+        .loading,
+        .error,
+        .waiting {
+            text-align: center;
+            padding: 40px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            backdrop-filter: blur(10px);
+        }
+
+        .loading-spinner {
+            border: 3px solid rgba(255, 255, 255, 0.3);
+            border-top: 3px solid #fff;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+
+        .error {
+            background: rgba(239, 68, 68, 0.2);
+            border: 1px solid rgba(239, 68, 68, 0.5);
+        }
+
+        .log-panel {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            right: 10px;
+            max-height: 120px;
+            background: rgba(0, 0, 0, 0.8);
+            border-radius: 6px;
+            padding: 10px;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 11px;
+            overflow-y: auto;
+            display: none;
+        }
+
+        .log-panel.show {
+            display: block;
+        }
+
+        .log-entry {
+            margin-bottom: 2px;
+        }
+
+        .log-entry.stderr {
+            color: #ff6b6b;
+        }
+
+        .log-entry.stdout {
+            color: #51cf66;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="header">
+        <h1>VimbaX Camera Stream</h1>
+        <div class="status-bar">
+            <div class="status-item">
+                <div class="status-dot" id="serverStatus"></div>
+                <span>Server: <span id="serverText">Stopped</span></span>
+            </div>
+            <div class="status-item">
+                <div class="status-dot" id="connectionStatus"></div>
+                <span>Stream: <span id="connectionText">Disconnected</span></span>
+            </div>
+            <div class="status-item">
+                <span>FPS: <span id="fpsCounter">0</span></span>
+            </div>
+            <div class="status-item">
+                <span>Frames: <span id="frameCounter">0</span></span>
+            </div>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <div class="server-controls">
+            <button class="btn" id="startServerBtn" onclick="startServer()">Start Server</button>
+            <button class="btn" id="stopServerBtn" onclick="stopServer()">Stop Server</button>
+            <button class="btn" onclick="toggleLog()">Toggle Log</button>
+        </div>
+
+        <div class="camera-container" id="cameraContainer" style="display: none;">
+            <img id="cameraStream" class="camera-stream" alt="Camera Stream">
+            <div class="controls">
+                <button class="btn" onclick="takeSnapshot()">Capture Image</button>
+                <button class="btn" onclick="reconnect()">Reconnect</button>
+                <button class="btn" onclick="toggleFullscreen()">Fullscreen</button>
+            </div>
+        </div>
+
+        <div class="loading" id="loadingIndicator" style="display: none;">
+            <div class="loading-spinner"></div>
+            <p>Starting camera server...</p>
+        </div>
+
+        <div class="waiting" id="waitingIndicator">
+            <p>Click "Start Server" to begin camera streaming</p>
+        </div>
+
+        <div class="error" id="errorIndicator" style="display: none;">
+            <h3>Connection Error</h3>
+            <p id="errorMessage">Unable to connect to camera</p>
+            <button class="btn" onclick="reconnect()" style="margin-top: 15px;">Try Again</button>
+        </div>
+    </div>
+
+    <div class="log-panel" id="logPanel"></div>
+
+    <script>
+        let frameCount = 0;
+        let fpsCount = 0;
+        let lastFpsTime = Date.now();
+        let streamInterval = null;
+
+        // Initialize when page loads
+        window.addEventListener('DOMContentLoaded', () => {
+            checkInitialServerStatus();
+            setupEventListeners();
+        });
+
+        // Check initial server status
+        async function checkInitialServerStatus() {
+            try {
+                const status = await window.electronAPI.getServerStatus();
+                updateServerStatus(status.running);
+                if (status.running) {
+                    setTimeout(startStream, 1000);
+                }
+            } catch (error) {
+                console.error('Failed to get server status:', error);
+            }
+        }
+
+        // Setup event listeners for Electron IPC
+        function setupEventListeners() {
+            window.electronAPI.onServerStatus((status) => {
+                updateServerStatus(status.running);
+                if (status.running) {
+                    setTimeout(startStream, 1000);
+                } else {
+                    stopStream();
+                }
+            });
+
+            window.electronAPI.onServerLog((log) => {
+                addLogEntry(log.type, log.data);
+            });
+        }
+
+        // Server control functions
+        async function startServer() {
+            showElement('loadingIndicator', true);
+            showElement('waitingIndicator', false);
+            showElement('errorIndicator', false);
+
+            try {
+                await window.electronAPI.startCameraServer();
+            } catch (error) {
+                console.error('Failed to start server:', error);
+                showError('Failed to start camera server: ' + error.message);
+            }
+        }
+
+        async function stopServer() {
+            try {
+                await window.electronAPI.stopCameraServer();
+                stopStream();
+                showElement('cameraContainer', false);
+                showElement('waitingIndicator', true);
+            } catch (error) {
+                console.error('Failed to stop server:', error);
+            }
+        }
+
+        // Update server status display
+        function updateServerStatus(running) {
+            const dot = document.getElementById('serverStatus');
+            const text = document.getElementById('serverText');
+            const startBtn = document.getElementById('startServerBtn');
+            const stopBtn = document.getElementById('stopServerBtn');
+
+            if (running) {
+                dot.classList.add('connected');
+                text.textContent = 'Running';
+                startBtn.disabled = true;
+                stopBtn.disabled = false;
+            } else {
+                dot.classList.remove('connected');
+                text.textContent = 'Stopped';
+                startBtn.disabled = false;
+                stopBtn.disabled = true;
+                updateConnectionStatus(false);
+            }
+        }
+
+        // Update connection status
+        function updateConnectionStatus(connected) {
+            const dot = document.getElementById('connectionStatus');
+            const text = document.getElementById('connectionText');
+
+            if (connected) {
+                dot.classList.add('connected');
+                text.textContent = 'Connected';
+            } else {
+                dot.classList.remove('connected');
+                text.textContent = 'Disconnected';
+            }
+        }
+
+        // Start streaming
+        let ws = null;
+
+        // Start streaming - replace the old function
+        function startStream() {
+            showElement('loadingIndicator', false);
+            showElement('cameraContainer', true);
+            showElement('errorIndicator', false);
+
+            // Connect via WebSocket instead of HTTP
+            ws = new WebSocket('ws://localhost:8080');
+
+            ws.onopen = () => {
+                updateConnectionStatus(true);
+                console.log('Connected to WebSocket server');
+            };
+
+            ws.onmessage = (event) => {
+                try {
+                    const message = JSON.parse(event.data);
+                    if (message.type === 'frame') {
+                        document.getElementById('cameraStream').src = message.data;
+                        frameCount++;
+                        updateFPS();
+                    }
+                } catch (error) {
+                    console.error('Error parsing WebSocket message:', error);
+                }
+            };
+
+            ws.onclose = () => {
+                updateConnectionStatus(false);
+                console.log('WebSocket connection closed');
+                // Auto-reconnect after 3 seconds if server is still running
+                setTimeout(() => {
+                    const serverDot = document.getElementById('serverStatus');
+                    if (serverDot && serverDot.classList.contains('connected')) {
+                        startStream();
+                    }
+                }, 3000);
+            };
+
+            ws.onerror = (error) => {
+                console.error('WebSocket error:', error);
+                showError('WebSocket connection failed');
+            };
+        }
+
+        // Stop streaming - update this function
+        function stopStream() {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+            updateConnectionStatus(false);
+        }
+
+        // Update FPS counter
+        function updateFPS() {
+            fpsCount++;
+            const now = Date.now();
+            if (now - lastFpsTime >= 1000) {
+                document.getElementById('fpsCounter').textContent = fpsCount;
+                document.getElementById('frameCounter').textContent = frameCount.toLocaleString();
+                fpsCount = 0;
+                lastFpsTime = now;
+            }
+        }
+
+        // Take snapshot
+        async function takeSnapshot() {
+            const img = document.getElementById('cameraStream');
+            if (!img.src) return;
+
+            try {
+                const result = await window.electronAPI.showSaveDialog();
+                if (!result.canceled) {
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    canvas.width = img.naturalWidth;
+                    canvas.height = img.naturalHeight;
+                    ctx.drawImage(img, 0, 0);
+
+                    const link = document.createElement('a');
+                    link.download = result.filePath.split('/').pop();
+                    link.href = canvas.toDataURL('image/png');
+                    link.click();
+                }
+            } catch (error) {
+                console.error('Failed to save snapshot:', error);
+            }
+        }
+
+        function reconnect() {
+            stopStream();
+            setTimeout(startStream, 1000);
+        }
+
+        // Toggle fullscreen
+        function toggleFullscreen() {
+            const container = document.getElementById('cameraContainer');
+            if (document.fullscreenElement) {
+                document.exitFullscreen();
+            } else {
+                container.requestFullscreen();
+            }
+        }
+
+        // Show/hide elements
+        function showElement(id, show = true) {
+            document.getElementById(id).style.display = show ? 'block' : 'none';
+        }
+
+        // Show error
+        function showError(message) {
+            document.getElementById('errorMessage').textContent = message;
+            showElement('loadingIndicator', false);
+            showElement('cameraContainer', false);
+            showElement('errorIndicator', true);
+            updateConnectionStatus(false);
+        }
+
+        // Log panel functions
+        function addLogEntry(type, data) {
+            const logPanel = document.getElementById('logPanel');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = data.trim();
+            logPanel.appendChild(entry);
+
+            // Keep only last 50 entries
+            while (logPanel.children.length > 50) {
+                logPanel.removeChild(logPanel.firstChild);
+            }
+
+            logPanel.scrollTop = logPanel.scrollHeight;
+        }
+
+        function toggleLog() {
+            const logPanel = document.getElementById('logPanel');
+            logPanel.classList.toggle('show');
+        }
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,25 @@
+{
+  "name": "vimbax-electron",
+  "version": "1.0.0",
+  "description": "VimbaX Camera Stream Electron Application",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder",
+    "dist": "electron-builder --publish=never"
+  },
+  "build": {
+    "appId": "com.yourcompany.vimbax-camera",
+    "productName": "VimbaX Camera Stream",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*"
+    ]
+  },
+  "devDependencies": {
+    "electron": "^latest",
+    "electron-builder": "^latest", 
+    "electron-is-dev": "^latest"
+  }
+}
